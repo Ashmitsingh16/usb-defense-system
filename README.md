@@ -15,8 +15,9 @@ Current version is **0.3.0**.
 
 ## What it does
 
-When a USB device is plugged in, the daemon checks its VID:PID:Serial
-against a signed whitelist.
+When a USB device is plugged in, the daemon checks its VID:PID:Serial and
+USBGuard device hash against a signed whitelist. Entries from older versions
+without a hash are not accepted and must be re-added.
 
 - If the device is on the list, it mounts as normal.
 - If it isn't:
@@ -44,9 +45,8 @@ the live intrusion-attempt timeline that the demo needed:
   `autovt@tty1..6` are masked at install time, and a
   `systemd-logind` drop-in (`NAutoVTs=0`, `ReserveVT=0`) stops
   logind from spawning a console even if a unit is unmasked by
-  hand. During an active lockdown the daemon also writes a runtime
-  drop-in under `/run/systemd/logind.conf.d/` and `SIGHUP`s logind
-  so the change takes effect immediately.
+  hand. The daemon relies on these installer-managed persistent settings;
+  it does not write a runtime drop-in under its `ProtectSystem=strict` unit.
 - **Live intrusion timeline on the lockdown screen.** Wrong admin
   password, wrong recovery code, unauthorized USB re-insert, and
   any change in the foreground virtual terminal
@@ -89,7 +89,7 @@ The 0.2 release was about closing earlier integrity gaps:
 ## Install (Rocky / RHEL 9)
 
 ```bash
-cd USB-Defense-Project/src
+cd usb-defense-system/src
 sudo ./scripts/install.sh
 ```
 

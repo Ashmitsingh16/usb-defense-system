@@ -23,6 +23,36 @@ def test_parse_typical_allow_line():
     assert d.product_id == "1666"
     assert d.serial == "60A44C413FAEE2B129C9015A"
     assert d.name == "DataTraveler 3.0"
+    assert d.device_hash == "abc=="
+    assert d.via_port == "2-1"
+
+
+def test_duplicate_fingerprints_require_port_match(monkeypatch):
+    from usbguard_defense.usbguard_iface import USBGuardDevice
+    devices = [
+        USBGuardDevice(1, "block", "one", "1", "2", "S", "h1", "1-1"),
+        USBGuardDevice(2, "block", "two", "1", "2", "S", "h2", "1-2"),
+    ]
+    monkeypatch.setattr(USBGuard, "list_devices", staticmethod(lambda: devices))
+    assert USBGuard.find_by_fingerprint("1", "2", "S", "/sys/1-2") .device_id == 2
+    assert USBGuard.find_by_fingerprint("1", "2", "S") is None
+
+
+def test_usbguard_error_is_not_empty_list(monkeypatch):
+    monkeypatch.setattr("usbguard_defense.usbguard_iface.subprocess.run",
+                        lambda *args, **kwargs: type("R", (), {"returncode": 1, "stderr": "down"})())
+    assert USBGuard.list_devices() is None
+
+
+def test_parse_quoted_serial_with_spaces_and_name_cannot_override_it():
+    d = USBGuard._parse_device_line(
+        '2: block id 1234:5678 serial "real serial value" '
+        'name "serial fake name" hash "hash value"'
+    )
+    assert d is not None
+    assert d.serial == "real serial value"
+    assert d.name == "serial fake name"
+    assert d.device_hash == "hash value"
 
 
 def test_parse_block_line():

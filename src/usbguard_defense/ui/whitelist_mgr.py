@@ -67,12 +67,7 @@ class WhitelistManagerWidget(QWidget):
     def refresh(self) -> None:
         self.list_widget.clear()
         for entry in self._get_entries():
-            unlock = " [UNLOCK KEY]" if entry.get("can_unlock") else ""
-            text = (f"{entry['label']}{unlock}\n"
-                    f"  VID:PID = {entry['vendor_id']}:{entry['product_id']}    "
-                    f"Serial = {entry['serial']}    "
-                    f"Class = {entry['device_class']}\n"
-                    f"  Added by {entry['added_by']} at {entry['added_at']}")
+            text = f"{entry['label']}\n  Class = {entry['device_class']}"
             item = QListWidgetItem(text)
             item.setData(Qt.UserRole, entry["id"])
             self.list_widget.addItem(item)
@@ -139,12 +134,15 @@ class AddDeviceDialog(QDialog):
         self.class_input = QLineEdit()
         self.class_input.setPlaceholderText("e.g., MassStorage")
         self.unlock_check = QCheckBox("This USB can unlock the system from lockdown")
+        self.hash_input = QLineEdit()
+        self.hash_input.setPlaceholderText("USBGuard hash (from usbguard list-devices)")
 
         layout.addRow("Label:", self.label_input)
         layout.addRow("Vendor ID (VID):", self.vid_input)
         layout.addRow("Product ID (PID):", self.pid_input)
         layout.addRow("Serial:", self.serial_input)
         layout.addRow("Device Class:", self.class_input)
+        layout.addRow("USBGuard Hash:", self.hash_input)
         layout.addRow("", self.unlock_check)
 
         hint = QLabel(
@@ -168,4 +166,5 @@ class AddDeviceDialog(QDialog):
             "serial": self.serial_input.text().strip(),
             "device_class": self.class_input.text().strip() or "Unknown",
             "can_unlock": self.unlock_check.isChecked(),
+            "usbguard_hash": self.hash_input.text().strip(),
         }

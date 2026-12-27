@@ -53,6 +53,7 @@ class USBEvent:
     devnode: Optional[str]  # /dev/sdb etc., None if not block device
     capacity_bytes: Optional[int]
     sysfs_path: str
+    usbguard_hash: str = ""
 
     def fingerprint(self) -> str:
         return f"{self.vendor_id}:{self.product_id}:{self.serial}"
@@ -103,7 +104,7 @@ class USBMonitor:
     def _build_event(device) -> USBEvent:
         vid = (device.get("ID_VENDOR_ID") or "").lower()
         pid = (device.get("ID_MODEL_ID") or "").lower()
-        serial = device.get("ID_SERIAL_SHORT") or device.get("ID_SERIAL") or ""
+        serial = device.get("ID_SERIAL_SHORT") or ""
         device_class_hex = (device.attributes.get("bDeviceClass") or b"").decode(errors="ignore").lower()
         # bDeviceClass=00 means "look at interface descriptors" — fall back to the
         # first interface's class so MassStorage/HID/etc. are reported correctly.

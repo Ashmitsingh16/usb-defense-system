@@ -106,6 +106,7 @@ class Daemon:
         log.info("USB Defense daemon v%s starting", __version__)
         self._write_pid()
         self._restore_lockdown_if_needed()
+        self._check_blocked_devices_at_startup()
         self.ipc.on_command = self._handle_ipc_command
         self.ipc.start()
         self.monitor.start()
@@ -167,6 +168,9 @@ class Daemon:
         self._tty_watcher.start()
 
     def _on_usb_event(self, event: USBEvent) -> None:
+        usbguard_device = self._find_usbguard_device(event)
+        if usbguard_device is not None:
+            event.usbguard_hash = usbguard_device.device_hash
         log.info("USB event: %s %s", event.action, event.short_desc())
         if event.action == "add":
             self._handle_insert(event)
@@ -174,7 +178,7 @@ class Daemon:
             self._handle_remove(event)
 
     def _handle_insert(self, event: USBEvent) -> None:
-        match = self.whitelist.match(event.vendor_id, event.product_id, event.serial)
+        match = self.whitelist.match(event.vendor_id, event.product_id, event.serial, event.usbguard_hash)
         event_dict = self._event_to_dict(event)
 
         if match is not None:
@@ -295,14 +299,54 @@ class Daemon:
         )
 
     def _allow_in_usbguard(self, event: USBEvent) -> None:
-        d = USBGuard.find_by_fingerprint(event.vendor_id, event.product_id, event.serial)
+        d = self._find_usbguard_device(event)
         if d is not None:
             USBGuard.allow_device(d.device_id)
 
     def _block_in_usbguard(self, event: USBEvent) -> None:
-        d = USBGuard.find_by_fingerprint(event.vendor_id, event.product_id, event.serial)
+        d = self._find_usbguard_device(event)
         if d is not None:
             USBGuard.block_device(d.device_id)
+
+    @staticmethod
+    def _find_usbguard_device(event: USBEvent):
+        """Allow udev and USBGuard a short bounded window to converge."""
+        for attempt in range(3):
+            device = USBGuard.find_by_fingerprint(
+                event.vendor_id, event.product_id, event.serial,
+                event.sysfs_path,
+            )
+            if device is not None:
+                return device
+            if attempt < 2:
+                time.sleep(0.1 * (attempt + 1))
+        return None
+
+    def _check_blocked_devices_at_startup(self) -> None:
+        devices = USBGuard.list_devices()
+        if devices is None:
+            self.event_log.write("USBGuard_ERROR", {"phase": "startup"})
+            self._enter_lockdown({
+                "fingerprint": "usbguard-unavailable",
+                "device_class": "Unknown",
+                "manufacturer": "Unknown",
+                "product": "USBGuard unavailable",
+            })
+            return
+        for device in devices:
+            if device.target not in ("block", "reject"):
+                continue
+            if self.whitelist.match(device.vendor_id, device.product_id,
+                                    device.serial, device.device_hash):
+                continue
+            self._enter_lockdown({
+                "vendor_id": device.vendor_id, "product_id": device.product_id,
+                "serial": device.serial, "usbguard_hash": device.device_hash,
+                "fingerprint": f"{device.vendor_id}:{device.product_id}:{device.serial}",
+                "device_class": "Unknown", "manufacturer": "Unknown",
+                "product": device.name or "Unknown",
+            })
+            break
 
     @staticmethod
     def _event_to_dict(event: USBEvent) -> dict:
@@ -310,6 +354,7 @@ class Daemon:
             "vendor_id": event.vendor_id,
             "product_id": event.product_id,
             "serial": event.serial,
+            "usbguard_hash": event.usbguard_hash,
             "fingerprint": event.fingerprint(),
             "device_class": event.device_class_name,
             "manufacturer": event.manufacturer,
@@ -408,7 +453,9 @@ class Daemon:
             # Add / remove (mutating) are still credentialed below.
             return {
                 "type": "whitelist_list",
-                "entries": [asdict(e) for e in self.whitelist.entries],
+                "entries": [{"id": e.id, "label": e.label,
+                             "device_class": e.device_class}
+                            for e in self.whitelist.entries],
             }
         if cmd == "verify_password":
             ok = self._check_password(msg)
@@ -433,6 +480,7 @@ class Daemon:
                     device_class=entry_data.get("device_class", "Unknown"),
                     added_by=entry_data.get("added_by", "admin"),
                     can_unlock=bool(entry_data.get("can_unlock", False)),
+                    usbguard_hash=entry_data.get("usbguard_hash", ""),
                 )
             except (TypeError, ValueError) as exc:
                 return {"type": "add_whitelist_entry", "ok": False, "error": str(exc)}

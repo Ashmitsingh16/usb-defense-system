@@ -64,20 +64,17 @@ def test_lock_tty_stops_before_masking() -> None:
             )
 
 
-def test_lock_tty_writes_logind_dropin() -> None:
+def test_lock_tty_does_not_write_runtime_logind_dropin() -> None:
     with patch.object(tty_lockdown.subprocess, "run"):
         tty_lockdown.lock_tty()
-    assert tty_lockdown._LOGIND_RUNTIME_DROPIN.exists()
-    body = tty_lockdown._LOGIND_RUNTIME_DROPIN.read_text()
-    assert "NAutoVTs=0" in body
-    assert "ReserveVT=0" in body
+    assert not tty_lockdown._LOGIND_RUNTIME_DROPIN.exists()
 
 
-def test_lock_tty_sighup_logind() -> None:
+def test_lock_tty_does_not_sighup_logind() -> None:
     with patch.object(tty_lockdown.subprocess, "run") as run:
         tty_lockdown.lock_tty()
     calls = _systemctl_calls(run)
-    assert ["systemctl", "kill", "-s", "HUP", "systemd-logind.service"] in calls
+    assert ["systemctl", "kill", "-s", "HUP", "systemd-logind.service"] not in calls
 
 
 def test_unlock_tty_unmasks_everything_and_removes_dropin() -> None:
@@ -92,7 +89,7 @@ def test_unlock_tty_unmasks_everything_and_removes_dropin() -> None:
         f"autovt@tty{n}.service" for n in range(1, 7)
     }
     assert unmasked == expected
-    assert not tty_lockdown._LOGIND_RUNTIME_DROPIN.exists()
+    assert tty_lockdown._LOGIND_RUNTIME_DROPIN.exists()
 
 
 def test_lock_tty_survives_missing_systemctl() -> None:

@@ -68,18 +68,12 @@ def lock_tty() -> None:
     for unit in TTY_UNITS:
         _run(["systemctl", "stop", unit])
         _run(["systemctl", "mask", unit])
-    _write_logind_dropin()
-    # SIGHUP makes logind reread its config without restarting (which
-    # would log everyone out). Best-effort.
-    _run(["systemctl", "kill", "-s", "HUP", "systemd-logind.service"])
 
 
 def unlock_tty() -> None:
     """Reverse lock_tty()."""
     for unit in TTY_UNITS:
         _run(["systemctl", "unmask", unit])
-    _remove_logind_dropin()
-    _run(["systemctl", "kill", "-s", "HUP", "systemd-logind.service"])
 
 
 def current_active_tty() -> str:

@@ -28,14 +28,14 @@ def populated_whitelist(tmp_path: Path) -> Path:
             {
                 "id": "uuid-1", "label": "Data Drive",
                 "vendor_id": "0951", "product_id": "1666",
-                "serial": "AAAAA", "device_class": "MassStorage",
+                "serial": "AAAAA", "usbguard_hash": "hash-a", "device_class": "MassStorage",
                 "added_by": "admin", "added_at": "2026-01-01T00:00:00Z",
                 "can_unlock": False,
             },
             {
                 "id": "uuid-2", "label": "Unlock Key",
                 "vendor_id": "0781", "product_id": "5567",
-                "serial": "BBBBB", "device_class": "MassStorage",
+                "serial": "BBBBB", "usbguard_hash": "hash-b", "device_class": "MassStorage",
                 "added_by": "admin", "added_at": "2026-01-02T00:00:00Z",
                 "can_unlock": True,
             },
@@ -49,6 +49,7 @@ class TestWhitelistEntryNew:
         e = WhitelistEntry.new(
             label="X", vendor_id="ABCD", product_id="1234",
             serial="SER", device_class="MassStorage", added_by="admin",
+            usbguard_hash="hash",
         )
         assert e.vendor_id == "abcd"
         assert e.product_id == "1234"
@@ -87,19 +88,19 @@ class TestWhitelistLoad:
 class TestWhitelistMatch:
     def test_match_returns_entry_on_exact_hit(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
-        e = wl.match("0951", "1666", "AAAAA")
+        e = wl.match("0951", "1666", "AAAAA", "hash-a")
         assert e is not None and e.label == "Data Drive"
 
     def test_match_is_case_insensitive_on_vid_pid(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
         # serial must match exactly, but VID/PID compare in lowercase
-        assert wl.match("0951", "1666", "AAAAA") is not None
-        assert wl.match("0951", "1666", "AAAAA") is not None
+        assert wl.match("0951", "1666", "AAAAA", "hash-a") is not None
+        assert wl.match("0951", "1666", "AAAAA", "wrong") is None
 
     def test_match_serial_is_case_sensitive(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
         # The entry serial is "AAAAA" — lowercase should NOT match
-        assert wl.match("0951", "1666", "aaaaa") is None
+        assert wl.match("0951", "1666", "aaaaa", "hash-a") is None
 
     def test_match_returns_none_on_miss(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
@@ -115,15 +116,26 @@ class TestWhitelistMatch:
 class TestWhitelistCanUnlock:
     def test_can_unlock_true_for_key_device(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
-        assert wl.can_unlock("0781", "5567", "BBBBB") is True
+        assert wl.can_unlock("0781", "5567", "BBBBB", "hash-b") is True
 
     def test_can_unlock_false_for_data_device(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
-        assert wl.can_unlock("0951", "1666", "AAAAA") is False
+        assert wl.can_unlock("0951", "1666", "AAAAA", "hash-a") is False
 
     def test_can_unlock_false_for_unknown_device(self, populated_whitelist):
         wl = Whitelist(path=populated_whitelist)
-        assert wl.can_unlock("dead", "beef", "NOPE") is False
+        assert wl.can_unlock("dead", "beef", "NOPE", "hash") is False
+
+    def test_old_entry_without_hash_never_matches(self, tmp_path):
+        p = tmp_path / "old.json"
+        p.write_text(json.dumps({"version": 1, "devices": [{
+            "id": "old", "label": "old", "vendor_id": "1", "product_id": "2",
+            "serial": "s", "device_class": "HID", "added_by": "admin",
+            "added_at": "now", "can_unlock": True,
+        }]}))
+        wl = Whitelist(path=p)
+        assert wl.match("1", "2", "s", "any-hash") is None
+        assert wl.can_unlock("1", "2", "s", "any-hash") is False
 
 
 class TestWhitelistAddRemove:

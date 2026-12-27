@@ -64,16 +64,19 @@ class WhitelistEntry:
     added_by: str
     added_at: str
     can_unlock: bool = False
+    usbguard_hash: str = ""
 
     @staticmethod
     def new(label: str, vendor_id: str, product_id: str, serial: str,
-            device_class: str, added_by: str, can_unlock: bool = False) -> "WhitelistEntry":
+            device_class: str, added_by: str, can_unlock: bool = False,
+            usbguard_hash: str = "") -> "WhitelistEntry":
         return WhitelistEntry(
             id=str(uuid.uuid4()),
             label=label,
             vendor_id=vendor_id.lower(),
             product_id=product_id.lower(),
             serial=serial,
+            usbguard_hash=usbguard_hash,
             device_class=device_class,
             added_by=added_by,
             added_at=datetime.now(timezone.utc).isoformat(),
@@ -172,26 +175,31 @@ class Whitelist:
             _toggle_immutable(self.sig_path, True)
         self.integrity_failed = False
 
-    def match(self, vendor_id: str, product_id: str, serial: str) -> Optional[WhitelistEntry]:
+    def match(self, vendor_id: str, product_id: str, serial: str,
+              usbguard_hash: str = "") -> Optional[WhitelistEntry]:
         """Return the matching entry or None."""
         vendor_id = vendor_id.lower()
         product_id = product_id.lower()
         for entry in self.entries:
             if (entry.vendor_id == vendor_id
                     and entry.product_id == product_id
-                    and entry.serial == serial):
+                    and entry.serial == serial
+                    and entry.usbguard_hash
+                    and entry.usbguard_hash == usbguard_hash):
                 return entry
         return None
 
-    def can_unlock(self, vendor_id: str, product_id: str, serial: str) -> bool:
-        entry = self.match(vendor_id, product_id, serial)
-        return entry is not None and entry.can_unlock
+    def can_unlock(self, vendor_id: str, product_id: str, serial: str,
+                   usbguard_hash: str = "") -> bool:
+        entry = self.match(vendor_id, product_id, serial, usbguard_hash)
+        return bool(serial and entry is not None and entry.can_unlock)
 
     def add(self, entry: WhitelistEntry) -> None:
         self.entries = [e for e in self.entries
                         if not (e.vendor_id == entry.vendor_id
                                 and e.product_id == entry.product_id
-                                and e.serial == entry.serial)]
+                                and e.serial == entry.serial
+                                and e.usbguard_hash == entry.usbguard_hash)]
         self.entries.append(entry)
         self.save()
 
